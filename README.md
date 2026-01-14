@@ -11,7 +11,7 @@ It does not include proprietary source code, confidential information, or client
 
 ## 👨‍💻 Professional Profile
 
-**AI & Machine Learning Engineer | AI Project Lead | Software Engineer**
+**Full-Stack AI/ML Engineer | Python Backend Developer | AI Project Lead | Co-Founder at Softiva**
 
 **Demonstrated expertise:**
 - 🏗️ Multi-tenant SaaS architecture with database isolation
