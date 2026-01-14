@@ -1,0 +1,495 @@
+# ===========================================================================
+# OmniBot GraphQL Schema
+#
+# This schema defines the complete GraphQL API for OmniBot's AI Assistant.
+# It demonstrates:
+# - Type-safe subscriptions for real-time streaming
+# - Union types for polymorphic responses
+# - Custom scalars for JSON/metadata
+# - Query batching and fragments
+# ===========================================================================
+
+# ===========================================================================
+# Queries
+# ===========================================================================
+
+type Query {
+  """
+  Health check endpoint to verify service status.
+  No authentication required.
+  """
+  health: String!
+
+  """
+  Get knowledge base status for a tenant.
+  Requires authentication (JWT token).
+  """
+  knowledgeBaseStatus(tenant: String!): KnowledgeBaseStatus!
+}
+
+# ===========================================================================
+# Mutations
+# ===========================================================================
+
+type Mutation {
+  """
+  Build knowledge base for a tenant.
+  Fetches FAQs and documents from company backend, generates embeddings.
+  Admin-only operation.
+  """
+  buildKnowledgeBase(tenant: String!): BuildKBResult!
+
+  """
+  Clear audio cache for a tenant.
+  Removes cached FAQ audio and query audio files.
+  Admin-only operation.
+  """
+  clearAudioCache(tenant: String!): ClearCacheResult!
+}
+
+# ===========================================================================
+# Subscriptions (Real-Time Streaming)
+# ===========================================================================
+
+type Subscription {
+  """
+  Process user query with real-time streaming response.
+
+  Authentication:
+  - Requires WebSocket connection with JWT token in connection params:
+    { "Authorization": "Bearer YOUR_FIREBASE_TOKEN" }
+
+  Streaming:
+  - Returns chunks as processing progresses
+  - Use GraphQL union type to handle different chunk types
+  - Final chunk includes metrics and costs
+
+  Example:
+    subscription {
+      flowAssistant(query: "What products do you have?") {
+        ... on QueryChunkGQL {
+          content
+          type
+        }
+        ... on FinalQueryChunkGQL {
+          content
+          type
+          sessionCost
+          totalCost
+          context
+        }
+      }
+    }
+  """
+  flowAssistant(
+    """User query/question"""
+    query: String!
+  ): AssistantResponse!
+}
+
+# ===========================================================================
+# Union Types (Polymorphic Responses)
+# ===========================================================================
+
+"""
+Union type for streaming assistant responses.
+Use inline fragments to handle different chunk types.
+"""
+union AssistantResponse = QueryChunkGQL | FinalQueryChunkGQL
+
+# ===========================================================================
+# Object Types
+# ===========================================================================
+
+"""
+Intermediate chunk during query processing.
+Sent for status updates, progress indicators, etc.
+"""
+type QueryChunkGQL {
+  """Chunk content (status message, partial response, etc.)"""
+  content: String!
+
+  """
+  Chunk type identifier.
+  Possible values: "status", "progress", "thinking", "partial"
+  """
+  type: String!
+}
+
+"""
+Final response chunk with complete answer and metrics.
+Always the last chunk in the stream.
+"""
+type FinalQueryChunkGQL {
+  """Complete response text"""
+  content: String!
+
+  """Always "final" to identify this as the last chunk"""
+  type: String!
+
+  """Cost of current query in USD (e.g., 0.0004)"""
+  queryCost: Float
+
+  """Cumulative cost for this session in USD"""
+  sessionCost: Float
+
+  """
+  Additional context about the response.
+  May include:
+  - matched_chunk_category: RAG category matched
+  - matched_chunk_text: Retrieved context
+  - processing_type: "FAQ" | "CONTEXT_QUESTION" | "DATA_QUESTION"
+  - from_cache: boolean (whether response from cache)
+  - query_hash: MD5 hash for caching
+  - has_video: boolean (whether response includes video)
+  - video_url: YouTube URL (if applicable)
+  - video_id: YouTube video ID
+  """
+  context: JSON
+}
+
+"""
+Knowledge base status information.
+"""
+type KnowledgeBaseStatus {
+  """Current status: READY, NOT_READY, BUILDING, ERROR"""
+  status: KBStatus!
+
+  """Whether KB is ready for queries"""
+  isReady: Boolean!
+
+  """Whether FAQs are loaded"""
+  hasFaqs: Boolean!
+
+  """Whether embeddings exist"""
+  hasEmbeddings: Boolean!
+
+  """Number of FAQ categories"""
+  faqCount: Int!
+
+  """Number of document embeddings"""
+  embeddingCount: Int!
+
+  """Message for admin users (technical details)"""
+  messageAdmin: String!
+
+  """Message for regular users (user-friendly)"""
+  messageUser: String!
+}
+
+"""
+Result of building knowledge base.
+"""
+type BuildKBResult {
+  """Whether build succeeded"""
+  success: Boolean!
+
+  """Status message"""
+  message: String!
+
+  """Number of FAQs processed"""
+  faqsProcessed: Int
+
+  """Number of documents processed"""
+  documentsProcessed: Int
+
+  """Number of embeddings generated"""
+  embeddingsGenerated: Int
+
+  """Build duration in seconds"""
+  durationSeconds: Float
+
+  """Any errors encountered"""
+  errors: [String!]
+}
+
+"""
+Result of clearing cache.
+"""
+type ClearCacheResult {
+  """Whether clear succeeded"""
+  success: Boolean!
+
+  """Status message"""
+  message: String!
+
+  """Number of files removed"""
+  filesRemoved: Int
+
+  """Disk space freed in MB"""
+  spaceFreedMB: Float
+}
+
+# ===========================================================================
+# Enums
+# ===========================================================================
+
+"""
+Knowledge base status values.
+"""
+enum KBStatus {
+  """Knowledge base is ready for queries"""
+  READY
+
+  """Knowledge base not initialized or missing data"""
+  NOT_READY
+
+  """Knowledge base currently being built"""
+  BUILDING
+
+  """Error occurred during build or initialization"""
+  ERROR
+}
+
+# ===========================================================================
+# Scalars
+# ===========================================================================
+
+"""
+JSON scalar for arbitrary JSON data.
+Used for flexible metadata and context.
+"""
+scalar JSON
+
+# ===========================================================================
+# Example Usage
+# ===========================================================================
+
+"""
+EXAMPLE 1: Health Check
+
+  query {
+    health
+  }
+
+  Response:
+  {
+    "data": {
+      "health": "healthy"
+    }
+  }
+
+
+EXAMPLE 2: Check Knowledge Base Status
+
+  query CheckKB {
+    knowledgeBaseStatus(tenant: "supermart") {
+      status
+      isReady
+      hasFaqs
+      hasEmbeddings
+      faqCount
+      embeddingCount
+      messageUser
+    }
+  }
+
+  Response:
+  {
+    "data": {
+      "knowledgeBaseStatus": {
+        "status": "READY",
+        "isReady": true,
+        "hasFaqs": true,
+        "hasEmbeddings": true,
+        "faqCount": 10,
+        "embeddingCount": 156,
+        "messageUser": "Assistant is ready to help you!"
+      }
+    }
+  }
+
+
+EXAMPLE 3: Build Knowledge Base (Admin Only)
+
+  mutation BuildKB {
+    buildKnowledgeBase(tenant: "supermart") {
+      success
+      message
+      faqsProcessed
+      documentsProcessed
+      embeddingsGenerated
+      durationSeconds
+    }
+  }
+
+  Response:
+  {
+    "data": {
+      "buildKnowledgeBase": {
+        "success": true,
+        "message": "Knowledge base built successfully",
+        "faqsProcessed": 10,
+        "documentsProcessed": 45,
+        "embeddingsGenerated": 156,
+        "durationSeconds": 23.4
+      }
+    }
+  }
+
+
+EXAMPLE 4: Query Assistant (Subscription with WebSocket)
+
+  # Connection params (WebSocket handshake):
+  {
+    "Authorization": "Bearer eyJhbGciOiJSUzI1NiIsImtpZCI6..."
+  }
+
+  # Subscription query:
+  subscription AskAssistant {
+    flowAssistant(query: "What gaming products do you have?") {
+      ... on QueryChunkGQL {
+        content
+        type
+      }
+      ... on FinalQueryChunkGQL {
+        content
+        type
+        queryCost
+        sessionCost
+        context
+      }
+    }
+  }
+
+  # Streaming response (multiple chunks):
+  # Chunk 1 (status):
+  {
+    "data": {
+      "flowAssistant": {
+        "content": "Searching knowledge base...",
+        "type": "status"
+      }
+    }
+  }
+
+  # Chunk 2 (final):
+  {
+    "data": {
+      "flowAssistant": {
+        "content": "We offer a wide selection of gaming products including PlayStation 5, Xbox Series X, Nintendo Switch, gaming PCs, and accessories.",
+        "type": "final",
+        "queryCost": 0.0004,
+        "sessionCost": 0.0012,
+        "context": {
+          "processing_type": "CONTEXT_QUESTION",
+          "matched_chunk_category": "gaming",
+          "matched_chunk_text": "Gaming department: PS5, Xbox...",
+          "from_cache": false
+        }
+      }
+    }
+  }
+
+
+EXAMPLE 5: Using Fragments for Cleaner Code
+
+  subscription AskAssistant {
+    flowAssistant(query: "store hours") {
+      ...IntermediateChunk
+      ...FinalAnswer
+    }
+  }
+
+  fragment IntermediateChunk on QueryChunkGQL {
+    content
+    type
+  }
+
+  fragment FinalAnswer on FinalQueryChunkGQL {
+    content
+    type
+    sessionCost
+    totalCost
+    context
+  }
+"""
+
+# ===========================================================================
+# Authentication & Security
+# ===========================================================================
+
+"""
+AUTHENTICATION:
+
+All subscription queries require JWT authentication via WebSocket connection params:
+
+1. Obtain Firebase ID token:
+   poetry run python -m scripts.get_token --tenant supermart
+
+2. Configure WebSocket connection params in GraphQL client:
+   {
+     "Authorization": "Bearer YOUR_FIREBASE_TOKEN"
+   }
+
+3. Token is validated on connection:
+   - Signature verified (RS256)
+   - Expiration checked
+   - Custom claims extracted (tenant, role)
+   - User upserted in enterprise_users table
+
+4. Tenant extracted from token custom claims:
+   {
+     "tenant": "supermart",
+     "role": "user",
+     "email": "user.supermart@supermart.com.ec"
+   }
+
+5. All database queries automatically scoped to tenant's database
+
+SECURITY GUARANTEES:
+
+- ✅ JWT signature prevents token forgery
+- ✅ Tenant from custom claims (not URL params)
+- ✅ Database-per-tenant isolation
+- ✅ Cross-tenant access physically impossible
+- ✅ Token expiration enforced (1 hour)
+- ✅ Role-based access control (admin vs user)
+"""
+
+# ===========================================================================
+# Rate Limiting (Future)
+# ===========================================================================
+
+"""
+PLANNED RATE LIMITING:
+
+directive @rateLimit(
+  limit: Int!
+  duration: Int!
+) on FIELD_DEFINITION
+
+type Subscription {
+  flowAssistant(query: String!)
+    @rateLimit(limit: 60, duration: 60)  # 60 queries per minute
+    : AssistantResponse!
+}
+"""
+
+# ===========================================================================
+# Error Handling
+# ===========================================================================
+
+"""
+ERROR RESPONSES:
+
+Errors are returned in standard GraphQL format:
+
+{
+  "data": null,
+  "errors": [
+    {
+      "message": "Tenant supermart not found in engines",
+      "locations": [{"line": 2, "column": 3}],
+      "path": ["flowAssistant"]
+    }
+  ]
+}
+
+Common errors:
+- "Missing Authorization token in connection parameters"
+- "Invalid Firebase token"
+- "Tenant X not found in engines"
+- "Knowledge base not ready"
+- "LLM timeout after retries"
+"""
