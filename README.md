@@ -1559,7 +1559,7 @@ Code samples in `documentation/code_samples/` demonstrate architectural patterns
 
 ---
 
-© 2025 Remigio Hurtado. All rights reserved.
+© 2026 Remigio Hurtado. All rights reserved.
 
 
 ---
